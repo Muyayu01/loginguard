@@ -12,7 +12,7 @@ if os.environ.get("VERCEL"):
 else:
     DB_PATH = os.environ.get(
         "DATABASE_PATH",
-        os.path.join(APP_DIR, "loginguard.db")
+        os.path.join(APP_DIR, "tmp/loginguard.db")
     )
 
 LOCKOUT_THRESHOLD = 5
@@ -64,6 +64,14 @@ def init_db():
         detail TEXT NOT NULL,
         created_at TEXT NOT NULL,
         FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL
+    );
+    CREATE TABLE IF NOT EXISTS feedback (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+        ease_of_use TEXT NOT NULL,
+        helpful_feature TEXT NOT NULL,
+        comments TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
     );
     """)
     conn.commit()
@@ -132,6 +140,39 @@ def health_check():
         "message": "LoginGuard server is running",
         "timestamp": utcnow().isoformat()
     }, 200
+
+
+@app.route("/about")
+def about():
+    return render_template("about.html")
+
+
+@app.route("/team")
+def team():
+    return render_template("team.html")
+
+
+@app.route("/feedback", methods=["GET", "POST"])
+def feedback():
+    if request.method == "POST":
+        try:
+            rating = int(request.form.get("rating", "0"))
+        except ValueError:
+            rating = 0
+        ease = request.form.get("ease_of_use", "").strip()
+        feature = request.form.get("helpful_feature", "").strip()
+        comments = request.form.get("comments", "").strip()[:1000]
+        if rating not in range(1, 6) or ease not in {"Very easy", "Easy", "Okay", "Difficult"} or feature not in {"Password checker", "Login protection", "Security dashboard", "Activity history", "Educational information"}:
+            flash("Please complete the rating and feedback selections.", "danger")
+        else:
+            db().execute(
+                "INSERT INTO feedback(rating, ease_of_use, helpful_feature, comments, created_at) VALUES (?, ?, ?, ?, ?)",
+                (rating, ease, feature, comments, utcnow().isoformat())
+            )
+            db().commit()
+            flash("Thank you. Your feedback has been saved for this project evaluation.", "success")
+            return redirect(url_for("feedback"))
+    return render_template("feedback.html")
 
 
 @app.route("/register", methods=["GET", "POST"])
@@ -295,7 +336,7 @@ def password_check():
         )
 
     return render_template("password_check.html", result=result)
-password123
+
 
 @app.route("/history")
 @login_required

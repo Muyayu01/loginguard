@@ -1,4 +1,4 @@
-import os, tempfile, unittest, sys
+import os, tempfile, unittest, sys, sqlite3
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import app as module
 
@@ -36,6 +36,17 @@ class LoginGuardTests(unittest.TestCase):
         for _ in range(5):
             response = self.post("/login", {"username":"tester", "password":"WrongPass123!"})
         self.assertIn(b"temporarily locked", response.data)
+
+    def test_feedback_is_saved(self):
+        response = self.post("/feedback", {
+            "rating": "5", "ease_of_use": "Very easy",
+            "helpful_feature": "Password checker", "comments": "Clear and useful."
+        })
+        self.assertIn(b"feedback has been saved", response.data)
+        conn = sqlite3.connect(module.DB_PATH)
+        count = conn.execute("SELECT COUNT(*) FROM feedback").fetchone()[0]
+        conn.close()
+        self.assertEqual(count, 1)
 
 if __name__ == "__main__":
     unittest.main()

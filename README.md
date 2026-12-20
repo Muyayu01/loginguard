@@ -7,6 +7,8 @@ A Flask/SQLite teaching prototype demonstrating protection against password-base
 - Password hashing using Werkzeug's password-hashing utilities.
 - Login attempt monitoring and five-failure/five-minute temporary account lockout.
 - Security event history and per-account dashboard.
+- About page, project team directory and locally stored user-experience feedback.
+- Live password-policy checklist with show/hide control and server-side re-check.
 - CSRF tokens on POST forms, parameterised SQL, generic login errors and secure cookie options.
 
 ## Local setup
@@ -18,6 +20,11 @@ A Flask/SQLite teaching prototype demonstrating protection against password-base
 6. Open `http://127.0.0.1:5000`.
 
 The database is created automatically at first run. For a clean test, stop the app and delete `loginguard.db` (this deletes all demo accounts and logs).
+
+## Additional project pages
+- `/about` explains the project background, aim, objectives, scope and technology.
+- `/team` lists the ten Group 1 members and registration numbers from the submitted report.
+- `/feedback` stores a 1–5 rating, ease-of-use response, helpful feature and optional comments in SQLite. Feedback is local to the deployed database and is not sent to an external service.
 
 ## Hosting
 Use a Python web host that supports Flask and Gunicorn. Set:
