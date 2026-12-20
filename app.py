@@ -295,7 +295,7 @@ def password_check():
         )
 
     return render_template("password_check.html", result=result)
-
+password123
 
 @app.route("/history")
 @login_required
