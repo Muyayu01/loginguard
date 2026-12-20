@@ -1,3 +1,4 @@
+
 import os, re, sqlite3, secrets
 from datetime import datetime, timedelta, timezone
 from functools import wraps
@@ -5,6 +6,7 @@ from flask import Flask, render_template, request, redirect, url_for, session, f
 from werkzeug.security import generate_password_hash, check_password_hash
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
+
 if os.environ.get("VERCEL"):
     DB_PATH = "/tmp/loginguard.db"
 else:
@@ -12,6 +14,7 @@ else:
         "DATABASE_PATH",
         os.path.join(APP_DIR, "loginguard.db")
     )
+
 LOCKOUT_THRESHOLD = 5
 LOCKOUT_MINUTES = 5
 
@@ -21,8 +24,10 @@ app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = os.environ.get("COOKIE_SECURE", "0") == "1"
 
+
 def utcnow():
     return datetime.now(timezone.utc)
+
 
 def db():
     if "db" not in g:
@@ -31,11 +36,13 @@ def db():
         g.db.execute("PRAGMA foreign_keys = ON")
     return g.db
 
+
 @app.teardown_appcontext
 def close_db(_error=None):
     conn = g.pop("db", None)
     if conn is not None:
         conn.close()
+
 
 def init_db():
     conn = sqlite3.connect(DB_PATH)
@@ -48,6 +55,7 @@ def init_db():
         locked_until TEXT,
         created_at TEXT NOT NULL
     );
+
     CREATE TABLE IF NOT EXISTS events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER,
@@ -61,6 +69,7 @@ def init_db():
     conn.commit()
     conn.close()
 
+
 def log_event(user_id, username, event_type, detail):
     db().execute(
         "INSERT INTO events(user_id, username, event_type, detail, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -68,14 +77,17 @@ def log_event(user_id, username, event_type, detail):
     )
     db().commit()
 
+
 def csrf_token():
     if "_csrf" not in session:
         session["_csrf"] = secrets.token_urlsafe(32)
     return session["_csrf"]
 
+
 @app.context_processor
 def inject_csrf():
     return {"csrf_token": csrf_token}
+
 
 @app.before_request
 def protect_post_requests():
@@ -84,6 +96,7 @@ def protect_post_requests():
         expected = session.get("_csrf", "")
         if not expected or not secrets.compare_digest(supplied, expected):
             return "Invalid or expired form token. Go back and try again.", 400
+
 
 def password_feedback(password):
     checks = [
@@ -95,6 +108,7 @@ def password_feedback(password):
     ]
     return all(ok for ok, _ in checks), [label for ok, label in checks if not ok]
 
+
 def login_required(fn):
     @wraps(fn)
     def wrapped(*args, **kwargs):
@@ -104,9 +118,21 @@ def login_required(fn):
         return fn(*args, **kwargs)
     return wrapped
 
+
 @app.route("/")
 def index():
     return render_template("index.html")
+
+
+# HEALTH CHECK ROUTE
+@app.route("/check/health", methods=["GET"])
+def health_check():
+    return {
+        "status": "healthy",
+        "message": "LoginGuard server is running",
+        "timestamp": utcnow().isoformat()
+    }, 200
+
 
 @app.route("/register", methods=["GET", "POST"])
 def register():
@@ -114,10 +140,13 @@ def register():
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         valid, missing = password_feedback(password)
+
         if not re.fullmatch(r"[A-Za-z0-9_.-]{3,30}", username):
             flash("Username must be 3–30 characters and use letters, numbers, dots, underscores or hyphens.", "danger")
+
         elif not valid:
             flash("Password does not meet the policy: " + ", ".join(missing) + ".", "danger")
+
         else:
             try:
                 cur = db().execute(
@@ -125,19 +154,28 @@ def register():
                     (username, generate_password_hash(password), utcnow().isoformat())
                 )
                 db().commit()
+
                 log_event(cur.lastrowid, username, "ACCOUNT_CREATED", "A demonstration account was created.")
                 flash("Account created. You can now sign in.", "success")
                 return redirect(url_for("login"))
+
             except sqlite3.IntegrityError:
                 flash("That username is already registered.", "danger")
+
     return render_template("register.html")
+
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
-        user = db().execute("SELECT * FROM users WHERE username = ? COLLATE NOCASE", (username,)).fetchone()
+
+        user = db().execute(
+            "SELECT * FROM users WHERE username = ? COLLATE NOCASE",
+            (username,)
+        ).fetchone()
+
         if user is None:
             log_event(None, username or "(blank)", "FAILED_LOGIN", "Unknown username; response kept generic.")
             flash("Invalid username or password.", "danger")
@@ -145,63 +183,119 @@ def login():
 
         if user["locked_until"]:
             locked_until = datetime.fromisoformat(user["locked_until"])
+
             if utcnow() < locked_until:
                 log_event(user["id"], user["username"], "LOGIN_BLOCKED", "Login rejected during temporary account lockout.")
                 flash("This account is temporarily locked after repeated failed sign-in attempts. Try again later.", "danger")
                 return render_template("login.html"), 429
-            db().execute("UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?", (user["id"],))
+
+            db().execute(
+                "UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?",
+                (user["id"],)
+            )
             db().commit()
-            user = db().execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+
+            user = db().execute(
+                "SELECT * FROM users WHERE id = ?",
+                (user["id"],)
+            ).fetchone()
 
         if check_password_hash(user["password_hash"], password):
-            db().execute("UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?", (user["id"],))
+            db().execute(
+                "UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?",
+                (user["id"],)
+            )
             db().commit()
+
             session.clear()
             session["user_id"] = user["id"]
             session["username"] = user["username"]
+
             log_event(user["id"], user["username"], "SUCCESSFUL_LOGIN", "Successful sign-in; failed-attempt counter reset.")
             return redirect(url_for("dashboard"))
 
         attempts = user["failed_attempts"] + 1
+
         if attempts >= LOCKOUT_THRESHOLD:
             until = (utcnow() + timedelta(minutes=LOCKOUT_MINUTES)).isoformat()
-            db().execute("UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?", (attempts, until, user["id"]))
+
+            db().execute(
+                "UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?",
+                (attempts, until, user["id"])
+            )
             db().commit()
+
             log_event(user["id"], user["username"], "ACCOUNT_LOCKED", f"Temporary lockout activated after {attempts} failed attempts.")
             flash("Security alert: repeated failed sign-ins detected. The account is temporarily locked.", "danger")
             return render_template("login.html"), 429
-        db().execute("UPDATE users SET failed_attempts = ? WHERE id = ?", (attempts, user["id"]))
+
+        db().execute(
+            "UPDATE users SET failed_attempts = ? WHERE id = ?",
+            (attempts, user["id"])
+        )
         db().commit()
+
         log_event(user["id"], user["username"], "FAILED_LOGIN", f"Incorrect password; failed-attempt count is {attempts}.")
         flash(f"Invalid username or password. Failed attempts: {attempts}/{LOCKOUT_THRESHOLD}.", "danger")
+
     return render_template("login.html")
+
 
 @app.route("/dashboard")
 @login_required
 def dashboard():
     user_id = session["user_id"]
+
     stats = {
-        "total": db().execute("SELECT COUNT(*) n FROM events WHERE user_id = ?", (user_id,)).fetchone()["n"],
-        "failed": db().execute("SELECT COUNT(*) n FROM events WHERE user_id = ? AND event_type IN ('FAILED_LOGIN','LOGIN_BLOCKED')", (user_id,)).fetchone()["n"],
-        "locked": db().execute("SELECT COUNT(*) n FROM events WHERE user_id = ? AND event_type = 'ACCOUNT_LOCKED'", (user_id,)).fetchone()["n"]
+        "total": db().execute(
+            "SELECT COUNT(*) n FROM events WHERE user_id = ?",
+            (user_id,)
+        ).fetchone()["n"],
+
+        "failed": db().execute(
+            "SELECT COUNT(*) n FROM events WHERE user_id = ? AND event_type IN ('FAILED_LOGIN','LOGIN_BLOCKED')",
+            (user_id,)
+        ).fetchone()["n"],
+
+        "locked": db().execute(
+            "SELECT COUNT(*) n FROM events WHERE user_id = ? AND event_type = 'ACCOUNT_LOCKED'",
+            (user_id,)
+        ).fetchone()["n"]
     }
+
     events = db().execute(
         "SELECT event_type, detail, created_at FROM events WHERE user_id = ? ORDER BY id DESC LIMIT 12",
         (user_id,)
     ).fetchall()
-    user = db().execute("SELECT failed_attempts, locked_until FROM users WHERE id = ?", (user_id,)).fetchone()
+
+    user = db().execute(
+        "SELECT failed_attempts, locked_until FROM users WHERE id = ?",
+        (user_id,)
+    ).fetchone()
+
     return render_template("dashboard.html", stats=stats, events=events, user=user)
+
 
 @app.route("/password-check", methods=["GET", "POST"])
 @login_required
 def password_check():
     result = None
+
     if request.method == "POST":
         value = request.form.get("password", "")
         valid, missing = password_feedback(value)
+
         result = {"valid": valid, "missing": missing}
-        log_event(session["user_id"], session["username"], "PASSWORD_CHECK", "Password policy check performed; entered password was not stored.")
+
+        log_event(
+            session["user_id"],
+            session["username"],
+            "PASSWORD_CHECK",
+            "Password policy check performed; entered password was not stored."
+        )
+
     return render_template("password_check.html", result=result)
+
 
 @app.route("/history")
 @login_required
@@ -210,25 +304,50 @@ def history():
         "SELECT event_type, detail, created_at FROM events WHERE user_id = ? ORDER BY id DESC LIMIT 100",
         (session["user_id"],)
     ).fetchall()
+
     return render_template("history.html", events=events)
+
 
 @app.route("/logout", methods=["POST"])
 @login_required
 def logout():
-    log_event(session["user_id"], session["username"], "LOGOUT", "User signed out.")
+    log_event(
+        session["user_id"],
+        session["username"],
+        "LOGOUT",
+        "User signed out."
+    )
+
     session.clear()
     flash("You have signed out.", "success")
+
     return redirect(url_for("index"))
+
 
 @app.errorhandler(404)
 def not_found(_error):
-    return render_template("error.html", code=404, message="The requested page was not found."), 404
+    return render_template(
+        "error.html",
+        code=404,
+        message="The requested page was not found."
+    ), 404
+
 
 @app.errorhandler(500)
 def server_error(_error):
-    return render_template("error.html", code=500, message="An unexpected error occurred."), 500
+    return render_template(
+        "error.html",
+        code=500,
+        message="An unexpected error occurred."
+    ), 500
+
 
 init_db()
 
+
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5000)), debug=False)
+    app.run(
+        host="127.0.0.1",
+        port=int(os.environ.get("PORT", 5000)),
+        debug=False
+    )
