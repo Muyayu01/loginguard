@@ -5,7 +5,13 @@ from flask import Flask, render_template, request, redirect, url_for, session, f
 from werkzeug.security import generate_password_hash, check_password_hash
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.environ.get("DATABASE_PATH", os.path.join(APP_DIR, "loginguard.db"))
+if os.environ.get("VERCEL"):
+    DB_PATH = "/tmp/loginguard.db"
+else:
+    DB_PATH = os.environ.get(
+        "DATABASE_PATH",
+        os.path.join(APP_DIR, "loginguard.db")
+    )
 LOCKOUT_THRESHOLD = 5
 LOCKOUT_MINUTES = 5
 
